@@ -1,0 +1,140 @@
+name: Render Cap Never Went Back (gchar 3D Cycles — Best Quality)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "full_video, or qa_only (one frame per shot)"
+        type: choice
+        options: [full_video, qa_only]
+        default: full_video
+      resolution:
+        description: "Width in pixels (height is 16:9 vertical)"
+        default: "1080"
+      samples:
+        description: "Cycles samples"
+        default: "32"
+
+env:
+  BLENDER_VERSION: "4.2.3"
+  CHUNKS: "20"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          if [ "$MODE" = "qa_only" ]; then
+            echo 'matrix=[0]' >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=[$(seq -s, 0 $((CHUNKS - 1)))]" >> "$GITHUB_OUTPUT"
+          fi
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1
+
+      - name: Install Blender and Pillow
+        run: |
+          curl -fL --retry 5 -o /tmp/blender.tar.xz \
+            "https://download.blender.org/release/Blender4.2/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+          sudo mkdir -p /opt/blender
+          sudo tar -xJf /tmp/blender.tar.xz -C /opt/blender --strip-components=1
+          sudo /opt/blender/4.2/python/bin/python3.11 -m ensurepip
+          sudo /opt/blender/4.2/python/bin/python3.11 -m pip install pillow
+
+      - name: Render frames
+        env:
+          MODE: ${{ inputs.mode }}
+          RES: ${{ inputs.resolution }}
+          SAMPLES: ${{ inputs.samples }}
+          CHUNK: ${{ matrix.chunk }}
+        run: |
+          FRAMES=$(python3 - <<'PY'
+          import json, os
+          d = json.load(open("data/sync.json"))
+          fps, dur = d["fps"], d["durationSeconds"]
+          total = round(fps * dur)
+          if os.environ["MODE"] == "qa_only":
+              st = sorted(d["shots"].values()) + [dur]
+              f = [int((a + b) / 2 * fps) + 1 for a, b in zip(st, st[1:])]
+          else:
+              f = range(int(os.environ["CHUNK"]) + 1, total + 1, int(os.environ["CHUNKS"]))
+          print(",".join(map(str, f)))
+          PY
+          )
+          /opt/blender/blender -b --factory-startup --python-exit-code 1 \
+            -P blender/scene.py -- --frames "$FRAMES" --res "$RES" \
+            --samples "$SAMPLES" --sync data/sync.json --out frames
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.chunk }}
+          path: frames/*.png
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  assemble:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: frames
+          merge-multiple: true
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install --user pillow || python3 -m pip install --user --break-system-packages pillow
+
+      - name: Build QA sheet and video
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          python3 - <<'PY'
+          import json, os, shutil, sys
+          d = json.load(open("data/sync.json"))
+          fps, dur = d["fps"], d["durationSeconds"]
+          st = sorted(d["shots"].values()) + [dur]
+          mids = [int((a + b) / 2 * fps) + 1 for a, b in zip(st, st[1:])]
+          need = mids if os.environ["MODE"] == "qa_only" else range(1, round(fps * dur) + 1)
+          missing = [n for n in need if not os.path.exists(f"frames/f_{n:04d}.png")]
+          if missing:
+              sys.exit(f"{len(missing)} frames missing, first: {missing[:10]}")
+          os.makedirs("qa_frames", exist_ok=True)
+          for n in mids:
+              shutil.copy(f"frames/f_{n:04d}.png", "qa_frames/")
+          PY
+          python3 scripts/make_qa_sheet.py
+          if [ "$MODE" = "full_video" ]; then
+            sh scripts/finish.sh frames audio/vo.mp3 audio/sfx_bed.wav out/cap-never-went-back-gchar-3d-final.mp4
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cap-never-went-back-gchar-3d-final
+          path: out/
+          if-no-files-found: error

@@ -1,0 +1,32 @@
+{
+  "fps": 30,
+  "voDurationSeconds": 74.06,
+  "durationSeconds": 74.6,
+  "shots": {
+    "s01_hook_steve": 0.0,
+    "s02_porch_wrist_gps": 2.7,
+    "s03_quantum_2023": 6.66,
+    "s04_timeline_flips": 10.4,
+    "s05_sam_stays_falcon": 12.1,
+    "s06_john_walker_red_x": 15.24,
+    "s07_avengers_united": 17.28,
+    "s08_yggdrasil_intact": 20.63,
+    "s09_loki_1949_dissolve": 23.71,
+    "s10_victor_family_sunset": 30.48,
+    "s11_wrong_iron_mask": 34.39,
+    "s12_chalkboard_math": 35.1,
+    "s13_lab_reed_lever": 39.39,
+    "s14a_machine_explodes": 43.08,
+    "s14b_family_dies_ruins": 45.67,
+    "s14c_blames_reed_mask": 47.04,
+    "s15_castle_doom_storm": 49.68,
+    "s16a_wipes_kangs": 51.5,
+    "s16b_storms_end_of_time": 52.87,
+    "s16c_kills_loki_heart": 54.14,
+    "s17_empty_palm_keycard": 56.45,
+    "s18a_616_blindsided": 59.75,
+    "s18b_builds_battleworld": 61.68,
+    "s19_memory_wipe_throne": 63.55,
+    "s20_split_screen_finale": 70.92
+  }
+}
